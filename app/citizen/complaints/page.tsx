@@ -1,10 +1,21 @@
 import type { Metadata } from 'next'
-import { PageHeader, Panel } from '@/components/dashboard/primitives'
+import { PageHeader, Panel, StatusBadge } from '@/components/dashboard/primitives'
 import { ComplaintsTable } from '@/components/dashboard/complaints-table'
 import { createSupabaseServerClient } from '@/lib/supabase-server'
 import type { Complaint } from '@/lib/types'
 
 export const metadata: Metadata = { title: 'Complaint tracking' }
+
+const SAMPLE_COMPLAINT: Complaint = {
+  id: 'PKR-001',
+  title: 'Overflowing dustbin near the walking area',
+  parkId: 'cubbon-park',
+  parkName: 'Cubbon Park',
+  category: 'litter',
+  severity: 'medium',
+  status: 'under_review',
+  createdAt: '2026-12-14',
+}
 
 export default async function ComplaintTrackingPage() {
   const supabase = await createSupabaseServerClient()
@@ -29,7 +40,6 @@ export default async function ComplaintTrackingPage() {
       created_at: string
       parks: { name: string } | { name: string }[] | null
     }
-
     const park = Array.isArray(complaint.parks) ? complaint.parks[0] : complaint.parks
 
     return {
@@ -46,20 +56,45 @@ export default async function ComplaintTrackingPage() {
 
   return (
     <>
-      <PageHeader title="Complaint tracking" description="Every report you have submitted and its current stage." />
-      {error ? (
-        <p className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-          Your reports could not be loaded.
+      <PageHeader title="Complaint tracking" description="Follow every report through its current stage." />
+
+      <Panel title="SAMPLE / DEMO DATA" description="This example is not an actual citizen submission.">
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-mono text-xs text-muted-foreground">Complaint ID: {SAMPLE_COMPLAINT.id}</p>
+              <h2 className="mt-1 font-semibold">{SAMPLE_COMPLAINT.title}</h2>
+              <p className="text-sm text-muted-foreground">Park: {SAMPLE_COMPLAINT.parkName}</p>
+            </div>
+            <StatusBadge status="under_review" />
+          </div>
+
+          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {['Submitted', 'Under Review', 'Assigned', 'Resolved'].map((step, index) => (
+              <li key={step} className="flex items-center gap-2">
+                <span className={`flex size-7 items-center justify-center rounded-full text-xs font-semibold ${index <= 1 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                  {index + 1}
+                </span>
+                <span className="text-xs font-medium">{step}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </Panel>
+
+      {error && error.code !== 'PGRST205' && (
+        <p className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+          Real complaint history is temporarily unavailable. The sample complaint above remains for demonstration.
         </p>
-      ) : (
-        <Panel>
-          {complaints.length > 0 ? (
-            <ComplaintsTable complaints={complaints} />
-          ) : (
-            <p className="text-sm text-muted-foreground">You have not submitted any reports yet.</p>
-          )}
-        </Panel>
       )}
+
+      <Panel title="Your real complaints">
+        {complaints.length > 0 ? (
+          <ComplaintsTable complaints={complaints} />
+        ) : (
+          <p className="text-sm text-muted-foreground">You haven't submitted any real complaints yet.</p>
+        )}
+      </Panel>
     </>
   )
 }

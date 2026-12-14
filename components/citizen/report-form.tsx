@@ -1,203 +1,175 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { useState } from 'react'
-import { ImagePlus, Send } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
 import { Panel } from '@/components/dashboard/primitives'
+import { ParkCards } from '@/components/citizen/park-cards'
 import { createSupabaseBrowserClient } from '@/lib/supabase'
-
-const CATEGORIES = ['Lighting', 'Benches', 'Playground', 'Litter', 'Vegetation', 'Water', 'Pathways', 'Other']
-
-const selectClass =
-  'h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50'
+import { findPrototypeParkByName, findPrototypeParkBySlug, type PrototypePark } from '@/lib/prototype-parks'
+import { useRouter } from 'next/navigation'
 
 export interface ReportPark {
   id: string
   name: string
+  address?: string
+  slug?: string
 }
 
-export function ReportForm({ parks }: { parks: ReportPark[] }) {
+export function ReportForm({ parks, initialParkSlug }: { parks: ReportPark[]; initialParkSlug?: string }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
-  const [fileName, setFileName] = useState<string | null>(null)
+  const [selectedParkName, setSelectedParkName] = useState<string | null>(null)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const submitInFlight = useRef(false)
+
+  useEffect(() => {
+    const prototype = findPrototypeParkBySlug(initialParkSlug)
+    if (prototype) setSelectedParkName(prototype.name)
+  }, [initialParkSlug])
+
+  function selectPark(park: PrototypePark) {
+    setSelectedParkName(park.name)
+    setMessage(null)
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
+    if (submitInFlight.current) return
+
+    const form = new FormData(event.currentTarget)
+    const description = String(form.get('description') ?? '').trim()
+
+    if (!selectedParkName) {
+      setMessage({ type: 'error', text: 'Please select a park before submitting the complaint.' })
+      return
+    }
+
+    if (!description) {
+      setMessage({ type: 'error', text: 'Please describe the issue you noticed.' })
+      return
+    }
+
+    const park = parks.find((item) => item.name === selectedParkName)
+    if (!park?.id) {
+      setMessage({ type: 'error', text: 'This park is not available in Supabase yet. Please run the PARKORA database setup SQL.' })
+      return
+    }
+
+    submitInFlight.current = true
     setLoading(true)
     setMessage(null)
 
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    const file = form.get('photo')
-    const photo = file instanceof File && file.size > 0 ? file : null
-
     try {
-      if (photo && photo.size > 10 * 1024 * 1024) {
-        throw new Error('The photo must be 10 MB or smaller.')
-      }
-
-      if (photo && !['image/jpeg', 'image/png'].includes(photo.type)) {
-        throw new Error('Please choose a JPG or PNG photo.')
-      }
-
       const supabase = createSupabaseBrowserClient()
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser()
+      const { data: auth, error: authError } = await supabase.auth.getUser()
 
-      if (userError || !user) {
-        throw new Error('Please sign in again before submitting a report.')
+      if (authError || !auth.user) {
+        throw new Error('Please sign in again before submitting a complaint.')
       }
 
-      const title = String(form.get('title') ?? '').trim()
-      const parkId = String(form.get('park') ?? '')
-      const category = String(form.get('category') ?? '')
-      const description = String(form.get('description') ?? '').trim()
-
-      const { data: complaint, error: complaintError } = await supabase
+      const { data: complaint, error } = await supabase
         .from('complaints')
         .insert({
-          reporter_id: user.id,
-          park_id: parkId,
-          title,
+          reporter_id: auth.user.id,
+          park_id: park.id,
+          title: `Issue at ${park.name}`,
           description,
-          category,
+          category: 'other',
           severity: 'medium',
           status: 'submitted',
+          photo_paths: [],
         })
         .select('id, reference_code')
         .single()
 
-      if (complaintError) throw complaintError
+      if (error) throw error
 
-      let photoPaths: string[] = []
-
-      if (photo) {
-        const extension = photo.type === 'image/png' ? 'png' : 'jpg'
-        const photoPath = `${user.id}/${complaint.id}/${crypto.randomUUID()}.${extension}`
-        const { error: uploadError } = await supabase.storage
-          .from('complaint-photos')
-          .upload(photoPath, photo, {
-            cacheControl: '3600',
-            upsert: false,
-            contentType: photo.type,
-          })
-
-        if (uploadError) {
-          await supabase.from('complaints').delete().eq('id', complaint.id)
-          throw uploadError
-        }
-
-        photoPaths = [photoPath]
-
-        const { error: photoUpdateError } = await supabase
-          .from('complaints')
-          .update({ photo_paths: photoPaths })
-          .eq('id', complaint.id)
-
-        if (photoUpdateError) throw photoUpdateError
-      }
-
-      formElement.reset()
-      setFileName(null)
+      event.currentTarget.reset()
       setMessage({
         type: 'success',
-        text: `Report ${complaint.reference_code} was submitted successfully.`,
+        text: `Complaint ${complaint.reference_code} was submitted successfully.`,
       })
+      setSelectedParkName(selectedParkName)
       router.refresh()
     } catch (error) {
-      const text = error instanceof Error ? error.message : 'The report could not be submitted.'
-      setMessage({ type: 'error', text })
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'The complaint could not be submitted. Please try again.',
+      })
     } finally {
+      submitInFlight.current = false
       setLoading(false)
     }
   }
 
+  const prototypeParks = parks
+    .map((park) => {
+      const prototype = findPrototypeParkByName(park.name)
+      return prototype
+        ? { ...prototype, id: park.id }
+        : null
+    })
+    .filter((park): park is PrototypePark => park !== null)
+
+  const cards = prototypeParks.length === 4
+    ? prototypeParks
+    : parks
+        .map((park) => {
+          const prototype = findPrototypeParkByName(park.name)
+          return prototype ? { ...prototype, id: park.id } : null
+        })
+        .filter((park): park is PrototypePark => park !== null)
+
   return (
-    <form className="grid gap-6 xl:grid-cols-[1.5fr_1fr]" onSubmit={handleSubmit}>
-      <Panel title="Issue details">
+    <form className="grid gap-6" onSubmit={handleSubmit}>
+      <Panel title="Step 1: Select Park" description="Choose the park where you noticed the issue.">
+        {cards.length > 0 ? (
+          <ParkCards parks={cards} selectedParkName={selectedParkName} onSelect={selectPark} />
+        ) : (
+          <p className="text-sm text-muted-foreground">Park setup is not complete. Please run the Supabase parks setup SQL.</p>
+        )}
+        {selectedParkName && (
+          <p className="rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm font-medium text-success">
+            You are reporting an issue at: {selectedParkName}
+          </p>
+        )}
+      </Panel>
+
+      <Panel title="Step 2: Issue Description">
         <div className="flex flex-col gap-2">
-          <Label htmlFor="title">Short title</Label>
-          <Input id="title" name="title" required maxLength={120} placeholder="e.g. Broken swing in playground" className="h-10" />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="park">Park</Label>
-            <select id="park" name="park" required className={selectClass} defaultValue="">
-              <option value="" disabled>
-                Select a park
-              </option>
-              {parks.map((park) => (
-                <option key={park.id} value={park.id}>
-                  {park.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="category">Category</Label>
-            <select id="category" name="category" required className={selectClass} defaultValue="">
-              <option value="" disabled>
-                Select a category
-              </option>
-              {CATEGORIES.map((category) => (
-                <option key={category} value={category.toLowerCase()}>
-                  {category}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="description">Description</Label>
-          <Textarea id="description" name="description" required rows={5} maxLength={2000} placeholder="Describe the issue and its exact location." />
+          <Label htmlFor="description">Describe the issue</Label>
+          <Textarea
+            id="description"
+            name="description"
+            required
+            rows={6}
+            maxLength={2000}
+            placeholder="Describe the problem you noticed in the park. For example, a broken bench near the entrance, overflowing dustbin, damaged playground equipment, or poor maintenance."
+          />
         </div>
       </Panel>
 
-      <div className="flex flex-col gap-6">
-        <Panel title="Photo" description="A photo helps document the issue.">
-          <label
-            htmlFor="photo"
-            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-muted/40 px-4 py-10 text-center transition-colors hover:bg-muted focus-within:ring-3 focus-within:ring-ring/50"
-          >
-            <ImagePlus className="size-7 text-muted-foreground" aria-hidden="true" />
-            <span className="text-sm font-medium">{fileName ?? 'Choose an image'}</span>
-            <span className="text-xs text-muted-foreground">JPG or PNG, up to 10 MB</span>
-            <input
-              id="photo"
-              name="photo"
-              type="file"
-              accept="image/jpeg,image/png"
-              className="sr-only"
-              onChange={(event) => setFileName(event.target.files?.[0]?.name ?? null)}
-            />
-          </label>
-        </Panel>
+      {message && (
+        <div
+          role="status"
+          className={message.type === 'success'
+            ? 'rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success'
+            : 'rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive'}
+        >
+          {message.text}
+        </div>
+      )}
 
-        {message && (
-          <div
-            role="status"
-            className={
-              message.type === 'success'
-                ? 'rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success'
-                : 'rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive'
-            }
-          >
-            {message.text}
-          </div>
-        )}
-
-        <Button type="submit" size="lg" className="h-11" disabled={loading || parks.length === 0}>
+      <Panel title="Step 3: Issue Submission">
+        <Button type="submit" size="lg" className="h-11 w-full sm:w-auto" disabled={loading || cards.length === 0}>
           <Send className="size-4" aria-hidden="true" />
-          {loading ? 'Submitting…' : 'Submit report'}
+          {loading ? 'Submitting…' : 'Submit Complaint'}
         </Button>
-      </div>
+      </Panel>
     </form>
   )
 }
