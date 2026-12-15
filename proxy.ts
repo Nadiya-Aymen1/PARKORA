@@ -51,13 +51,16 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
   const isProtected = PROTECTED_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`))
+    && pathname !== '/admin-sign-in'
+    && pathname !== '/unauthorized'
   const isAuthPage = pathname === '/login' || pathname === '/register'
+  const isAdminSignIn = pathname === '/admin-sign-in'
 
-  if (!user && isProtected) {
-    const loginUrl = request.nextUrl.clone()
-    loginUrl.pathname = '/login'
-    loginUrl.search = ''
-    return NextResponse.redirect(loginUrl)
+  if (!user && pathname.startsWith('/admin') && !isAdminSignIn) {
+    const signInUrl = request.nextUrl.clone()
+    signInUrl.pathname = '/admin-sign-in'
+    signInUrl.search = ''
+    return NextResponse.redirect(signInUrl)
   }
 
   let role: 'citizen' | 'admin' = 'citizen'
@@ -88,6 +91,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(destination)
   }
 
+  if (pathname.startsWith('/admin') && pathname !== '/admin-sign-in' && user && role !== 'admin') {
+    const unauthorizedUrl = request.nextUrl.clone()
+    unauthorizedUrl.pathname = '/unauthorized'
+    unauthorizedUrl.search = ''
+    return NextResponse.redirect(unauthorizedUrl)
+  }
+
   if (isProtected) {
     const allowed =
       (pathname.startsWith('/citizen') && role === 'citizen') ||
@@ -99,6 +109,13 @@ export async function proxy(request: NextRequest) {
       destination.search = ''
       return NextResponse.redirect(destination)
     }
+  }
+
+  if (!user && isProtected) {
+    const loginUrl = request.nextUrl.clone()
+    loginUrl.pathname = '/login'
+    loginUrl.search = ''
+    return NextResponse.redirect(loginUrl)
   }
 
   return response

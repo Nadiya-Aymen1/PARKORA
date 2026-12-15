@@ -15,6 +15,7 @@ export function ComplaintsTable({ complaints, showReporter = false }: { complain
             <TableHead>Status</TableHead>
             {showReporter && <TableHead className="hidden lg:table-cell">Reporter</TableHead>}
             <TableHead className="hidden sm:table-cell">Date</TableHead>
+            <TableHead className="hidden xl:table-cell">Description</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -31,6 +32,9 @@ export function ComplaintsTable({ complaints, showReporter = false }: { complain
               </TableCell>
               {showReporter && <TableCell className="hidden text-muted-foreground lg:table-cell">{c.reporter}</TableCell>}
               <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{c.createdAt}</TableCell>
+              <TableCell className="hidden max-w-72 truncate text-sm text-muted-foreground xl:table-cell">
+                {c.description || 'No description provided'}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

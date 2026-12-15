@@ -51,7 +51,7 @@ export function ParkCards({
 
         return (
           <article
-            key={park.slug}
+            key={park.id || park.slug || park.name}
             className={cn(
               'flex min-h-full flex-col gap-4 rounded-2xl border bg-card p-4 shadow-sm transition-colors',
               selected ? 'border-primary ring-2 ring-primary/15' : 'hover:border-primary/40',

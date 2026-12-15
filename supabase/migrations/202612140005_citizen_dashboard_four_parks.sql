@@ -103,6 +103,34 @@ begin
   ) then
     create policy "Citizens can submit complaints" on public.complaints for insert to authenticated with check (reporter_id = auth.uid());
   end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'profiles' and policyname = 'Admins can read all profiles'
+  ) then
+    create policy "Admins can read all profiles"
+      on public.profiles for select to authenticated
+      using (exists (select 1 from public.profiles admin_profile where admin_profile.id = auth.uid() and admin_profile.role::text = 'admin'));
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'complaints' and policyname = 'Admins can read all complaints'
+  ) then
+    create policy "Admins can read all complaints"
+      on public.complaints for select to authenticated
+      using (exists (select 1 from public.profiles admin_profile where admin_profile.id = auth.uid() and admin_profile.role::text = 'admin'));
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'complaints' and policyname = 'Admins can update complaints'
+  ) then
+    create policy "Admins can update complaints"
+      on public.complaints for update to authenticated
+      using (exists (select 1 from public.profiles admin_profile where admin_profile.id = auth.uid() and admin_profile.role::text = 'admin'))
+      with check (exists (select 1 from public.profiles admin_profile where admin_profile.id = auth.uid() and admin_profile.role::text = 'admin'));
+  end if;
 end;
 $$;
 
@@ -125,6 +153,14 @@ insert into public.parks (name, district, area_hectares, health_score, amenities
 select 'Bugle Rock Park', 'Basavanagudi, Bengaluru', 2.80, 79,
   array['Rock formations', 'Benches', 'Walking area', 'Public seating'], 12.9418, 77.5736
 where not exists (select 1 from public.parks where name = 'Bugle Rock Park');
+
+insert into public.profiles (id, full_name, role)
+select
+  auth_user.id,
+  coalesce(auth_user.raw_user_meta_data->>'full_name', auth_user.raw_user_meta_data->>'name'),
+  'citizen'
+from auth.users auth_user
+on conflict (id) do nothing;
 
 create index if not exists complaints_reporter_idx on public.complaints(reporter_id);
 create index if not exists complaints_park_idx on public.complaints(park_id);

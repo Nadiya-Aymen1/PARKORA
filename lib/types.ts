@@ -25,6 +25,7 @@ export interface Park {
 export interface Complaint {
   id: string
   title: string
+  description?: string
   parkId: string
   parkName: string
   category: ComplaintCategory

@@ -16,15 +16,15 @@ export default async function CitizenOverviewPage() {
 
   const { data, error } = await supabase
     .from('complaints')
-    .select('reference_code, title, park_id, category, severity, status, created_at, parks(name)')
+    .select('reference_code, title, description, park_id, category, severity, status, created_at, parks(name)')
     .eq('reporter_id', user?.id)
     .order('created_at', { ascending: false })
-    .limit(20)
 
   const complaints: Complaint[] = (data ?? []).map((row) => {
     const complaint = row as {
       reference_code: string
       title: string
+      description: string | null
       park_id: string
       category: Complaint['category']
       severity: Complaint['severity']
@@ -37,6 +37,7 @@ export default async function CitizenOverviewPage() {
     return {
       id: complaint.reference_code,
       title: complaint.title,
+      description: complaint.description ?? '',
       parkId: complaint.park_id,
       parkName: park?.name ?? 'Unknown park',
       category: complaint.category,

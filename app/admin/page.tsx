@@ -1,33 +1,79 @@
-import { ClipboardList, HeartPulse, Trees, Users } from 'lucide-react'
-import { CategoryChart, ComplaintTrendChart } from '@/components/admin/admin-charts'
-import { ComplaintsTable } from '@/components/dashboard/complaints-table'
-import { PageHeader, Panel, StatCard } from '@/components/dashboard/primitives'
-import { DEMO_COMPLAINTS, DEMO_PARKS, DEMO_WORKERS } from '@/lib/demo-data'
+import Link from 'next/link'
+import { CheckCircle2, ClipboardList, Clock } from 'lucide-react'
+import { PageHeader, Panel, StatCard, StatusBadge } from '@/components/dashboard/primitives'
+import { createSupabaseServerClient } from '@/lib/supabase-server'
 
-export default function AdminOverviewPage() {
-  const avgHealth = Math.round(DEMO_PARKS.reduce((s, p) => s + p.healthScore, 0) / DEMO_PARKS.length)
-  const openIssues = DEMO_PARKS.reduce((s, p) => s + p.openIssues, 0)
-  const activeWorkers = DEMO_WORKERS.filter((w) => w.status !== 'off_duty').length
+export default async function AdminOverviewPage() {
+  const supabase = await createSupabaseServerClient()
+  const { data, error } = await supabase
+    .from('complaints')
+    .select('id, reference_code, title, description, status, created_at, parks(name), profiles(full_name)')
+    .order('created_at', { ascending: false })
+
+  const complaints = data ?? []
+  const total = complaints.length
+  const open = complaints.filter((complaint) => complaint.status !== 'resolved').length
+  const resolved = complaints.filter((complaint) => complaint.status === 'resolved').length
 
   return (
     <>
-      <PageHeader title="Operations overview" description="City-wide view of park conditions, complaints and crews." demo />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Parks managed" value={DEMO_PARKS.length} icon={Trees} />
-        <StatCard label="Open issues" value={openIssues} icon={ClipboardList} />
-        <StatCard label="Average health" value={avgHealth} icon={HeartPulse} hint="Out of 100" />
-        <StatCard label="Crews on shift" value={`${activeWorkers}/${DEMO_WORKERS.length}`} icon={Users} />
+      <PageHeader title="Operations overview" description="Real citizen complaints and resolution progress across Bengaluru parks." />
+
+      {error && (
+        <p className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+          Complaint records are temporarily unavailable.
+        </p>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard label="Total Reports" value={total} icon={ClipboardList} />
+        <StatCard label="Open Reports" value={open} icon={Clock} />
+        <StatCard label="Resolved Reports" value={resolved} icon={CheckCircle2} />
       </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Panel title="Complaints over time" description="Submitted vs resolved, last 6 months">
-          <ComplaintTrendChart />
-        </Panel>
-        <Panel title="By category" description="All-time complaint volume">
-          <CategoryChart />
-        </Panel>
-      </div>
-      <Panel title="Latest complaints">
-        <ComplaintsTable complaints={DEMO_COMPLAINTS.slice(0, 5)} showReporter />
+
+      <Panel
+        title="Recent Citizen Complaints"
+        action={<Link href="/admin/complaints" className="text-sm font-medium text-primary hover:underline">View all</Link>}
+      >
+        {complaints.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No citizen complaints have been submitted yet.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left">
+                <tr>
+                  <th className="p-3">ID</th>
+                  <th className="p-3">Issue</th>
+                  <th className="p-3">Park</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {complaints.slice(0, 8).map((complaint) => {
+                  const row = complaint as {
+                    id: string
+                    reference_code: string | null
+                    title: string
+                    status: 'submitted' | 'under_review' | 'assigned' | 'in_progress' | 'resolved' | 'rejected'
+                    created_at: string
+                    parks: { name: string } | { name: string }[] | null
+                  }
+                  const park = Array.isArray(row.parks) ? row.parks[0] : row.parks
+                  return (
+                    <tr key={row.id} className="border-t">
+                      <td className="p-3 font-mono text-xs">{row.reference_code ?? row.id.slice(0, 8)}</td>
+                      <td className="p-3 font-medium">{row.title}</td>
+                      <td className="p-3 text-muted-foreground">{park?.name ?? 'Unknown park'}</td>
+                      <td className="p-3"><StatusBadge status={row.status} /></td>
+                      <td className="p-3 text-muted-foreground">{row.created_at.slice(0, 10)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Panel>
     </>
   )
